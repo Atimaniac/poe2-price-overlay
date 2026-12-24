@@ -40,4 +40,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" PoE2PriceOverlay.zip --verify-tag --title "PoE2 Price Overlay ${TAG#v}" --notes-file "docs/wydania/$TAG.md"
+        # Wydanie mogło już powstać na stronie GitHuba razem z tagiem: wtedy tylko dokładamy paczkę i opis.
+        run: |
+          NOTES="docs/wydania/$TAG.md"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" PoE2PriceOverlay.zip --clobber
+            gh release edit "$TAG" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" PoE2PriceOverlay.zip --verify-tag --title "PoE2 Price Overlay ${TAG#v}" --notes-file "$NOTES"
+          fi
