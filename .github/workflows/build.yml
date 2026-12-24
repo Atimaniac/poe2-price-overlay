@@ -1,0 +1,43 @@
+name: Budowanie i wydanie
+# Każda zmiana: budowa kompilatorem wbudowanym w Windows i testy bez internetu.
+# Tag v*: dodatkowo nowe wydanie z PoE2PriceOverlay.zip.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Budowa
+        shell: powershell
+        run: .\build.ps1 -Test
+      - name: Testy bez internetu
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force bin\cache | Out-Null
+          Copy-Item tests\data\*.json bin\cache
+          Get-ChildItem bin\cache | ForEach-Object { $_.LastWriteTime = Get-Date }
+          .\bin\PoE2PriceOverlay.Tests.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Paczka
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force out\PoE2PriceOverlay\bin | Out-Null
+          Copy-Item README.md, autostart.ps1 out\PoE2PriceOverlay
+          Copy-Item bin\PoE2PriceOverlay.exe out\PoE2PriceOverlay\bin
+          Compress-Archive -Path out\PoE2PriceOverlay -DestinationPath PoE2PriceOverlay.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PoE2PriceOverlay
+          path: PoE2PriceOverlay.zip
+      - name: Wydanie
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" PoE2PriceOverlay.zip --verify-tag --title "PoE2 Price Overlay ${TAG#v}" --notes-file "docs/wydania/$TAG.md"

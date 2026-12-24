@@ -1,0 +1,48 @@
+{
+"result": [
+{
+"entries": [
+{
+"type": "Ruby Ring"
+},
+{
+"type": "Gold Ring"
+},
+{
+"type": "Expert Hexer's Robe"
+},
+{
+"type": "Vaal Gloves"
+},
+{
+"type": "Expert Dualstring Bow"
+},
+{
+"type": "Expert Shrouded Boots"
+},
+{
+"type": "Striking Quarterstaff"
+},
+{
+"type": "Sapphire Ring"
+},
+{
+"type": "Lightning Arrow"
+},
+{
+"type": "Waystone (Tier 15)"
+},
+{
+"type": "Emerald"
+},
+{
+"type": "Gold Ring",
+"name": "Andvarius",
+"flags": {
+"unique": true
+}
+}
+]
+}
+]
+}
