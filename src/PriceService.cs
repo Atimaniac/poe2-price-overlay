@@ -27,6 +27,9 @@ namespace Poe2Overlay
         public string ExchangeHave = "exalted";
         public readonly List<PropFilter> Props = new List<PropFilter>();
 
+        /// <summary>Not a trade filter group: the id is a stat, sent with the mods.</summary>
+        public const string StatGroup = "stats";
+
         public PropFilter Prop(string key) { return Props.FirstOrDefault(p => p.Key == key); }
 
         PropFilter Add(string key, string group, string id, double value)
@@ -50,17 +53,24 @@ namespace Poe2Overlay
             if (it.ReqLevel > 0 && it.IsGear) o.Add("req", "req_filters", "lvl", it.ReqLevel).Max = it.ReqLevel;
             if (it.Sockets > 0) o.Add("sockets", "equipment_filters", "rune_sockets", it.Sockets).Min = it.Sockets;
             if (it.Quality > 0) o.Add("quality", "type_filters", "quality", it.Quality).Min = it.Quality;
-            if (it.Armour > 0) o.Add("ar", "equipment_filters", "ar", it.Armour).Min = MinOf(it.Armour, tolerance);
-            if (it.Evasion > 0) o.Add("ev", "equipment_filters", "ev", it.Evasion).Min = MinOf(it.Evasion, tolerance);
-            if (it.EnergyShield > 0) o.Add("es", "equipment_filters", "es", it.EnergyShield).Min = MinOf(it.EnergyShield, tolerance);
+            // defences and physical damage as trade counts them: at 20% quality
+            double q = it.QualityFactor;
+            if (it.Armour > 0) o.Add("ar", "equipment_filters", "ar", Math.Round(it.Armour * q)).Min = MinOf(it.Armour * q, tolerance);
+            if (it.Evasion > 0) o.Add("ev", "equipment_filters", "ev", Math.Round(it.Evasion * q)).Min = MinOf(it.Evasion * q, tolerance);
+            if (it.EnergyShield > 0) o.Add("es", "equipment_filters", "es", Math.Round(it.EnergyShield * q)).Min = MinOf(it.EnergyShield * q, tolerance);
             if (it.Spirit > 0) o.Add("spirit", "equipment_filters", "spirit", it.Spirit).Min = MinOf(it.Spirit, tolerance);
             if (it.IsWeapon)
             {
-                o.Add("dps", "equipment_filters", "dps", Math.Round(it.Dps, 1)).Min = MinOf(it.Dps, tolerance);
-                if (it.Pdps > 0) o.Add("pdps", "equipment_filters", "pdps", Math.Round(it.Pdps, 1)).Min = MinOf(it.Pdps, tolerance);
+                o.Add("dps", "equipment_filters", "dps", Math.Round(it.DpsQ20, 1)).Min = MinOf(it.DpsQ20, tolerance);
+                if (it.Pdps > 0) o.Add("pdps", "equipment_filters", "pdps", Math.Round(it.PdpsQ20, 1)).Min = MinOf(it.PdpsQ20, tolerance);
                 if (it.Edps > 0) o.Add("edps", "equipment_filters", "edps", Math.Round(it.Edps, 1)).Min = MinOf(it.Edps, tolerance);
                 if (it.Crit > 0) o.Add("crit", "equipment_filters", "crit", it.Crit).Min = it.Crit;
                 if (it.Aps > 0) o.Add("aps", "equipment_filters", "aps", it.Aps).Min = it.Aps;
+            }
+            if (it.AffixesKnown && it.Craftable && it.IsGear)
+            {
+                if (it.OpenPrefixes > 0) o.Add("openp", StatGroup, "pseudo.pseudo_number_of_empty_prefix_mods", it.OpenPrefixes).Min = it.OpenPrefixes;
+                if (it.OpenSuffixes > 0) o.Add("opens", StatGroup, "pseudo.pseudo_number_of_empty_suffix_mods", it.OpenSuffixes).Min = it.OpenSuffixes;
             }
             if (it.GemLevel > 0) o.Add("gem", "misc_filters", "gem_level", it.GemLevel).Min = it.GemLevel;
             if (it.WaystoneTier > 0)
@@ -170,7 +180,7 @@ namespace Poe2Overlay
                     {
                         if (m.Type == "pseudo" || m.Type == "implicit" || m.Type == "enchant" || m.Type == "augment") continue;
                         if (!m.Value.HasValue) continue;
-                        m.Enabled = !(m.IsResist && it.Mods.Any(x => x.Type == "pseudo" && x.Enabled));
+                        m.Enabled = !it.Mods.Any(x => x.Type == "pseudo" && x.Enabled && (x.SumOf != null ? x.SumOf == m.SumOf : m.IsResist));
                         if (m.Value.Value < 0) { m.Min = null; m.Max = m.Value; } else { m.Min = m.Value; m.Max = null; }
                     }
                     if (it.IsUnique) on("corrupted", true);
@@ -380,6 +390,7 @@ namespace Poe2Overlay
             else put("type_filters", "category", Opt(it.Category));
 
             bool rarityDone = false;
+            var statFilters = new List<object>();
             foreach (var p in o.Props.Where(p => p.Enabled))
             {
                 if (p.IsOption)
@@ -393,6 +404,11 @@ namespace Poe2Overlay
                 var v = new Dictionary<string, object>();
                 if (p.Min.HasValue) v["min"] = p.Min.Value;
                 if (p.Max.HasValue) v["max"] = p.Max.Value;
+                if (p.Group == SearchOptions.StatGroup)
+                {
+                    statFilters.Add(new Dictionary<string, object> { { "id", p.Id }, { "value", v }, { "disabled", false } });
+                    continue;
+                }
                 put(p.Group, p.Id, v);
             }
             if (it.IsUnique && !rarityDone) put("type_filters", "rarity", Opt("unique"));
@@ -406,7 +422,6 @@ namespace Poe2Overlay
                 query["filters"] = filters;
             }
 
-            var statFilters = new List<object>();
             foreach (var m in it.Mods.Where(m => m.Enabled && m.Stat != null))
             {
                 var value = new Dictionary<string, object>();

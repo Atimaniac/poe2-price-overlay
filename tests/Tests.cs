@@ -242,6 +242,72 @@ Requires: Level 90",
             return f;
         }
 
+        static object StatFilter(Dictionary<string, object> q, string id)
+        {
+            return J.Arr(J.Get(J.Arr(J.Get(J.Parse(J.Stringify(q)), "query", "stats"))[0], "filters")).FirstOrDefault(f => J.Str(f, "id") == id);
+        }
+
+        /// <summary>Quality 20%, free affixes, sums and the user's marks (no network).</summary>
+        static int FeatureTests(GameData data)
+        {
+            Console.WriteLine("Jakość, wolne miejsca, sumy, oznaczenia:");
+            int f = 0;
+            Func<string, ParsedItem> parse = s => ItemParser.Parse(s, data, 10);
+
+            // quality is its own multiplier: 412 at 0% is 494.4 at 20%, at 10% it is 449.5
+            const string robe = "Item Class: Body Armours\nRarity: Rare\nGrim Shell\nExpert Hexer's Robe\n--------\n{0}Energy Shield: 412 (augmented)\n--------\nItem Level: 82\n--------\n+80 to maximum Life{1}";
+            var a = parse(string.Format(robe, "", ""));
+            f += Check(SearchOptions.ForItem(a, 10).Prop("es").Min == 444, "ES 412 bez jakości: filtr od 444 (494 przy Q20, −10%)");
+            a = parse(string.Format(robe, "Quality: +10% (augmented)\n", ""));
+            f += Check(SearchOptions.ForItem(a, 0).Prop("es").Min == 449, "ES 412 przy jakości 10%: 449 przy Q20");
+            a = parse(string.Format(robe, "Quality: +20% (augmented)\n", ""));
+            f += Check(SearchOptions.ForItem(a, 0).Prop("es").Min == 412, "jakość 20%: bez zmian");
+            a = parse(string.Format(robe, "", "\n--------\nCorrupted"));
+            f += Check(SearchOptions.ForItem(a, 0).Prop("es").Min == 412, "skażony: bez przeliczania, bo jakości nie da się podnieść");
+            a = parse("Item Class: Quarterstaves\nRarity: Rare\nGale Song\nStriking Quarterstaff\n--------\nPhysical Damage: 40-80\nFire Damage: 30-60\nAttacks per Second: 1.50\n--------\nItem Level: 78\n--------\n+120 to Accuracy Rating");
+            f += Check(Math.Abs(a.PdpsQ20 - 108) < 0.01 && Math.Abs(a.DpsQ20 - 175.5) < 0.01, "broń: jakość podnosi tylko obrażenia fizyczne (90 → 108, razem 157.5 → 175.5)");
+
+            // free affixes, only from the advanced copy
+            const string ring = "Item Class: Rings\nRarity: Rare\nKraken Coil\nSapphire Ring\n--------\nItem Level: 81\n--------\n{ Implicit Modifier — Life }\n+25(20-30) to maximum Life (implicit)\n--------\n{ Prefix Modifier \"Virile\" (Tier: 3) — Life }\n+62(55-69) to maximum Life\n{ Suffix Modifier \"of the Lynx\" (Tier: 2) — Attribute }\n+24(21-24) to Dexterity\n{ Suffix Modifier \"of the Penguin\" (Tier: 4) }\n+28(26-30)% to Cold Resistance";
+            a = parse(ring);
+            f += Check(a.OpenPrefixes == 2 && a.OpenSuffixes == 1, "wolne: 2 prefiksy i 1 sufiks");
+            var o = SearchOptions.ForItem(a, 10);
+            Profiles.Apply(a, o, Profiles.Broad, 10);
+            const string openId = "pseudo.pseudo_number_of_empty_prefix_mods";
+            f += Check(StatFilter(PriceService.BuildQuery(a, o), openId) == null, "wolne miejsca domyślnie nie filtrują");
+            o.Prop("openp").Enabled = true;
+            f += Check(J.Num(StatFilter(PriceService.BuildQuery(a, o), openId), "value", "min") == 2, "po włączeniu: filtr trade na 2 wolne prefiksy");
+            f += Check(SearchOptions.ForItem(parse(ring + "\n--------\nCorrupted"), 10).Prop("openp") == null, "skażony: bez wolnych miejsc");
+            f += Check(SearchOptions.ForItem(parse(string.Format(robe, "", "")), 10).Prop("openp") == null, "zwykłe Ctrl+C: nie zgaduje wolnych miejsc");
+
+            // life sum
+            var life = a.Mods.FirstOrDefault(m => m.Type == "pseudo" && m.SumOf == "life");
+            f += Check(life != null && life.Value == 87 && life.Enabled, "suma życia 25 + 62 = 87, włączona");
+            f += Check(a.Mods.Count(m => m.Enabled && m.SumOf == "life") == 1, "suma zastępuje pojedyncze mody życia");
+            f += Check(!parse(string.Format(robe, "", "")).Mods.Any(m => m.SumOf == "life"), "jeden mod życia: bez sumy");
+
+            // marks
+            ModMarks.Reload();
+            var backup = File.Exists(ModMarks.FilePath) ? File.ReadAllText(ModMarks.FilePath) : null;
+            try
+            {
+                var map = parse("Item Class: Waystones\nRarity: Rare\nDire Route\nWaystone (Tier 15)\n--------\nWaystone Tier: 15\n--------\nItem Level: 79\n--------\nMonsters deal 35% of Damage as Extra Cold\nPlayers are periodically Cursed with Enfeeble");
+                Mark worst;
+                f += Check(ModMarks.Summary(map, out worst) == null, "mapa bez oznaczeń: bez paska");
+                ModMarks.Set(ModMarks.Key(map, "Monsters deal 20% of Damage as Extra Cold"), Mark.Brick);
+                ModMarks.Reload();
+                var text = ModMarks.Summary(map, out worst);
+                f += Check(worst == Mark.Brick && text != null, "oznaczenie działa dla innej wartości i po ponownym starcie: " + text);
+                f += Check(ModMarks.Get(ModMarks.Key(a, "Monsters deal 35% of Damage as Extra Cold")) == Mark.None, "oznaczenia map nie dotyczą ekwipunku");
+            }
+            finally
+            {
+                try { if (backup != null) File.WriteAllText(ModMarks.FilePath, backup); else File.Delete(ModMarks.FilePath); } catch { }
+                ModMarks.Reload();
+            }
+            return f;
+        }
+
         static int Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
@@ -259,7 +325,7 @@ Requires: Level 90",
             var svc = new PriceService(api) { CurrentLeague = league };
 
             var samples = files.Count > 0 ? files.Select(f => File.ReadAllText(f)).ToArray() : Samples;
-            int fails = limiterFails;
+            int fails = limiterFails + FeatureTests(data);
             foreach (var s in samples)
             {
                 var it = ItemParser.Parse(s, data, cfg.ModTolerancePercent);

@@ -36,6 +36,10 @@ Układ okna odwzorowuje okno „Evaluate” z PoE Overlay II. Jedyna różnica: 
 - **Kliknięcie właściwości albo moda włącza lub wyłącza filtr.** Aktywny filtr ma szare tło. Po lewej jest **tier** (P = prefiks, S = sufiks, I = implicit, R = runa, Σ = suma odporności). Po prawej jest **roll**, czyli jak wysoko wylosowała się wartość w zakresie tieru. Po najechaniu widać nazwę moda, zakres i id filtra trade.
 - **Panel boczny min / max** wystaje z prawej strony okna, na wysokości każdego filtra. Przy rzadkości jest lista: normalny / magiczny / rzadki / nieunikatowy. Wpisanie wartości włącza filtr.
 - **„Pokaż N ukrytych modów”**: mody, które profil wyłączył, oraz linie nieznane trade są domyślnie schowane.
+- **Jakość 20% (Q20)**: pancerz, unik, tarcza energii i fizyczny DPS są przeliczane na jakość 20% i z taką wartością trafiają do filtra, bo tak liczy je trade. Nie dotyczy przedmiotów skażonych, lustrzanych i uświęconych.
+- **Wolne prefiksy / sufiksy**: ile modów można jeszcze dodać. Kliknięcie szuka przedmiotów z co najmniej tyloma wolnymi miejscami. Wymaga kopiowania zaawansowanego.
+- **Sumy życia, many i atrybutów**: pojawiają się, gdy składają się na nie co najmniej dwa mody. Suma życia i many zastępuje pojedyncze mody, suma atrybutów jest opcjonalna.
+- **Oznaczenia modów (prawy przycisk na modzie)**: ★ dobry, ⚠ niebezpieczny / słaby, ✖ „nie wchodzę” / zły. Program zapamiętuje je w `bin\marks.json` i przy następnym przedmiocie pokazuje podsumowanie na górze karty. Mapy i ekwipunek mają osobne oznaczenia. Wartość moda nie ma znaczenia.
 - **Plakietka „Modyfikowalny” / „Skażony”**: kliknięcie włącza filtr skażenia.
 - **Profile wyszukiwania**: **Baza do craftu** (sama baza + poziom przedmiotu, bez modów; dla zwykłych i magicznych przedmiotów), **Szybka wycena** (tylko najważniejsze: sumy, DPS, mody tieru 1–2), **Dokładnie** (każdy mod z dokładną wartością), **Szeroko (−10%)** (mody z min = wartość − 10%). Domyślny profil zależy od przedmiotu.
 - **Szacowana wartość**: liczona z ofert. Bierze najtańszą ofertę od każdego sprzedawcy i podaje medianę 6 najtańszych, zakres 10 najtańszych i pewność (niska / średnia / wysoka, zależnie od liczby sprzedawców i rozrzutu cen). Wynik jest w ex albo div. PoE Overlay II liczy wycenę modelem ML na swoim serwerze, którego nie da się powtórzyć. Ta wycena nie zużywa dodatkowych zapytań.
@@ -112,12 +116,12 @@ Pliki źródłowe w `src\`:
 - `PriceService.cs`: buduje zapytania search/fetch/exchange.
 - `TradeApi.cs`: obsługuje HTTP i limity zapytań.
 - `OverlayForm.cs`: okno nakładki.
+- `ModMarks.cs`: oznaczenia modów użytkownika.
 - `Program.cs`: ikona w zasobniku i skrót klawiszowy.
 
 ## Ograniczenia
 
 - Klient gry musi być w języku **angielskim**, bo teksty modów są dopasowywane do angielskich nazw z trade.
-- Nie ma jeszcze sum innych niż odporności (np. łączne życie lub atrybuty) ani filtrów obrony pancerzy (pancerz, unik, tarcza energetyczna).
 - Mody bez liczb (np. „Bow Attacks fire an additional Arrow”) mogą nie zostać rozpoznane. Niedopasowane mody z liczbami są pokazane na szaro z ✗.
 
 Narzędzie działa jak inne dozwolone nakładki: jedno naciśnięcie klawisza wysyła do gry jedną akcję (Ctrl+C). Program nie czyta pamięci gry i nie ingeruje w nią.

@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 namespace Poe2Overlay
 {
-    enum RowKind { Prop, Sep, ColHeader, Mod, Unmatched, HiddenToggle, Tag, Profiles, Message }
+    enum RowKind { Prop, Sep, ColHeader, Mod, Unmatched, HiddenToggle, Tag, Profiles, Message, Banner }
 
     /// <summary>One line of the item card.</summary>
     class CardRow
@@ -25,6 +25,8 @@ namespace Poe2Overlay
         public int Y, H;
         public RectangleF TextRect;
         public string Tooltip;
+        public string MarkKey;       // right click sets the user's mark on this mod
+        public Mark Mark;
         public bool Clickable { get { return Prop != null || Mod != null || Kind == RowKind.HiddenToggle || Kind == RowKind.Tag || Kind == RowKind.Profiles; } }
     }
 
@@ -409,6 +411,9 @@ namespace Poe2Overlay
             }
             Func<string, PropFilter> P = k => opts.Prop(k);
             var groups = new List<List<CardRow>>();
+            Mark worst;
+            var summary = ModMarks.Summary(it, out worst);
+            if (summary != null) rows.Add(new CardRow { Kind = RowKind.Banner, Value = summary, Mark = worst });
 
             var g1 = new List<CardRow>();
             if (P("rarity") != null) g1.Add(PropRow("Rzadkość", Theme.RarityPl(it.Rarity), P("rarity"), Theme.Text));
@@ -426,16 +431,21 @@ namespace Poe2Overlay
             if (P("gem") != null) g3.Add(PropRow("Poziom", it.GemLevel.ToString(), P("gem"), Theme.Text));
             if (P("tier") != null) g3.Add(PropRow("Tier waystone'a", it.WaystoneTier.ToString(), P("tier"), Theme.Text));
             if (P("quality") != null) g3.Add(PropRow("Jakość", "+" + it.Quality + "%", P("quality"), aug("quality")));
-            if (P("ar") != null) g3.Add(PropRow("Pancerz", it.Armour.ToString(), P("ar"), aug("ar")));
-            if (P("ev") != null) g3.Add(PropRow("Unik", it.Evasion.ToString(), P("ev"), aug("ev")));
-            if (P("es") != null) g3.Add(PropRow("Tarcza energii", it.EnergyShield.ToString(), P("es"), aug("es")));
+            if (P("ar") != null) g3.Add(PropRow("Pancerz", Q20(it.Armour, it), P("ar"), aug("ar")));
+            if (P("ev") != null) g3.Add(PropRow("Unik", Q20(it.Evasion, it), P("ev"), aug("ev")));
+            if (P("es") != null) g3.Add(PropRow("Tarcza energii", Q20(it.EnergyShield, it), P("es"), aug("es")));
             if (P("spirit") != null) g3.Add(PropRow("Duch", it.Spirit.ToString(), P("spirit"), aug("spirit")));
-            if (P("dps") != null) g3.Add(PropRow("DPS", F2(it.Dps), P("dps"), aug("dmg")));
-            if (P("pdps") != null) g3.Add(PropRow("Fizyczny DPS", F2(it.Pdps), P("pdps"), aug("dmg")));
+            if (P("dps") != null) g3.Add(PropRow("DPS", F2(it.Dps) + (it.CanImproveQuality && it.Pdps > 0 ? "  (Q20: " + F2(it.DpsQ20) + ")" : ""), P("dps"), aug("dmg")));
+            if (P("pdps") != null) g3.Add(PropRow("Fizyczny DPS", F2(it.Pdps) + (it.CanImproveQuality ? "  (Q20: " + F2(it.PdpsQ20) + ")" : ""), P("pdps"), aug("dmg")));
             if (P("edps") != null) g3.Add(PropRow("Żywiołowy DPS", F2(it.Edps), P("edps"), aug("dmg")));
             if (P("crit") != null) g3.Add(PropRow("Szansa na trafienie krytyczne", it.Crit.ToString("0.00", CultureInfo.InvariantCulture) + "%", P("crit"), aug("crit")));
             if (P("aps") != null) g3.Add(PropRow("Ataki na sekundę", it.Aps.ToString("0.00", CultureInfo.InvariantCulture), P("aps"), aug("aps")));
             groups.Add(g3);
+
+            var g4 = new List<CardRow>();
+            if (P("openp") != null) g4.Add(PropRow("Wolne prefiksy", it.OpenPrefixes + " z " + it.MaxPrefixes, P("openp"), Color.FromArgb(120, 170, 255)));
+            if (P("opens") != null) g4.Add(PropRow("Wolne sufiksy", it.OpenSuffixes + " z " + it.MaxSuffixes, P("opens"), Color.FromArgb(120, 210, 140)));
+            groups.Add(g4);
 
             var mods = new List<CardRow>();
             int hiddenCount = 0;
@@ -443,14 +453,16 @@ namespace Poe2Overlay
             {
                 bool hidden = hiddenAtStart.Contains(m);
                 if (hidden) hiddenCount++;
-                if (hidden && !showHidden) continue;
+                // a mod the user marked is always shown
+                if (hidden && !showHidden && (m.Type == "pseudo" || ModMarks.Get(ModMarks.Key(it, m.Line)) == Mark.None)) continue;
                 mods.Add(ModRow(m, hidden));
             }
             foreach (var u in it.Unmatched)
             {
                 hiddenCount++;
-                if (!showHidden) continue;
-                mods.Add(new CardRow { Kind = RowKind.Unmatched, Value = u, ValueColor = Theme.Faint, Hidden = true, Tooltip = "Tego moda nie ma w filtrach trade – nie bierze udziału w wyszukiwaniu." });
+                var uk = ModMarks.Key(it, u);
+                if (!showHidden && ModMarks.Get(uk) == Mark.None) continue;
+                mods.Add(new CardRow { Kind = RowKind.Unmatched, Value = u, ValueColor = Theme.Faint, Hidden = true, MarkKey = uk, Mark = ModMarks.Get(uk), Tooltip = "Tego moda nie ma w filtrach trade – nie bierze udziału w wyszukiwaniu.\nPrawy przycisk: oznacz mod." });
             }
 
             foreach (var gr in groups.Where(x => x.Count > 0))
@@ -480,6 +492,8 @@ namespace Poe2Overlay
         static string ModWord(int n) { return n == 1 ? "mod" : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? "mody" : "modów"; }
         static string Ukrytych(int n) { return n == 1 ? "ukryty mod" : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? "ukryte mody" : "ukrytych modów"; }
 
+        static string Q20(int v, ParsedItem it) { return v + (it.CanImproveQuality ? "  (Q20: " + Math.Round(v * it.QualityFactor) + ")" : ""); }
+
         static string F2(double v) { return v.ToString("0.00", CultureInfo.InvariantCulture); }
 
         CardRow PropRow(string label, string value, PropFilter p, Color color)
@@ -502,11 +516,13 @@ namespace Poe2Overlay
             if (m.ModName != null) info.Add("„" + m.ModName + "”");
             if (m.Tier > 0) info.Add("tier " + m.Tier);
             if (m.RangeMin.HasValue) info.Add("zakres " + PriceService.Fmt(m.RangeMin.Value) + "–" + PriceService.Fmt(m.RangeMax.Value));
+            var markKey = m.Type == "pseudo" ? null : ModMarks.Key(item, m.Line);
             return new CardRow
             {
+                MarkKey = markKey, Mark = ModMarks.Get(markKey),
                 Kind = RowKind.Mod, Mod = m, Value = m.Line, ValueColor = Theme.ModColor(m.Type), Hidden = hidden, Left = left, Right = right,
                 LeftColor = m.Affix == "P" ? Color.FromArgb(120, 170, 255) : m.Affix == "S" ? Color.FromArgb(120, 210, 140) : Theme.Dim,
-                Tooltip = string.Join(" · ", info) + "\n" + m.Stat.Text.Replace("\n", " ") + "\n" + m.Stat.Id + "\nKliknij, aby włączyć / wyłączyć filtr."
+                Tooltip = string.Join(" · ", info) + "\n" + m.Stat.Text.Replace("\n", " ") + "\n" + m.Stat.Id + "\nKliknij, aby włączyć / wyłączyć filtr." + (markKey != null ? "\nPrawy przycisk: oznacz mod (dobry, niebezpieczny, zły)." : "")
             };
         }
 
@@ -523,6 +539,26 @@ namespace Poe2Overlay
         public string Profile { get { return profile; } }
         public List<string> ProfileList { get { return profiles; } }
         public int Tolerance { get { return cfg.ModTolerancePercent; } }
+
+        /// <summary>Right click on a mod: the user's own mark, remembered for every next item.</summary>
+        public void RowMarkMenu(CardRow r, Point p)
+        {
+            if (item == null || r.MarkKey == null) return;
+            bool map = ModMarks.IsMap(item);
+            var m = DarkMenu.Create();
+            Action<Mark, string> add = (mark, text) =>
+            {
+                var mi = new ToolStripMenuItem(text) { Checked = r.Mark == mark };
+                mi.Click += (s, e) => { ModMarks.Set(r.MarkKey, mark); BuildRows(); LayoutAll(); };
+                m.Items.Add(mi);
+            };
+            add(Mark.Good, "★ Dobry mod");
+            add(Mark.Danger, map ? "⚠ Niebezpieczny" : "⚠ Słaby");
+            add(Mark.Brick, map ? "✖ Nie wchodzę z tym modem" : "✖ Zły mod");
+            add(Mark.None, "Bez oznaczenia");
+            TrackMenu(m);
+            m.Show(card, p);
+        }
 
         /// <summary>Click on a card row: switch the filter, show / hide mods, change the profile.</summary>
         public void RowClicked(CardRow r, string profileHit)
@@ -1130,6 +1166,7 @@ namespace Poe2Overlay
                     case RowKind.Sep: r.H = 9; break;
                     case RowKind.ColHeader: r.H = 12; break;
                     case RowKind.Tag: r.H = 26; break;
+                    case RowKind.Banner: r.H = 26; break;
                     case RowKind.Profiles: r.H = 24; break;
                     case RowKind.HiddenToggle: r.H = 18; break;
                     case RowKind.Message:
@@ -1182,6 +1219,14 @@ namespace Poe2Overlay
                     TextRenderer.DrawText(g, "TIER", Theme.Ui(9.5f), new Point(8, r.Y), Theme.Faint);
                     TextRenderer.DrawText(g, "ROLL", Theme.Ui(9.5f), new Rectangle(0, r.Y, Width - 8, 12), Theme.Faint, TextFormatFlags.Right);
                     return;
+                case RowKind.Banner:
+                {
+                    var c = MarkColor(r.Mark);
+                    var rect = new RectangleF(8, r.Y, Width - 16, 21);
+                    Theme.FillRound(g, rect, 3, Color.FromArgb(60, c), c);
+                    TextRenderer.DrawText(g, r.Value, Theme.Ui(12f, FontStyle.Bold), Rectangle.Round(rect), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    return;
+                }
                 case RowKind.Message:
                     TextRenderer.DrawText(g, r.Value, Theme.Ui(12.5f), new Rectangle(12, r.Y + 4, Width - 24, r.H), Theme.Text, TextFormatFlags.WordBreak | TextFormatFlags.HorizontalCenter);
                     return;
@@ -1244,13 +1289,16 @@ namespace Poe2Overlay
             if (on) Theme.FillRound(g, box, 2, Theme.Highlight);
             else if (hover == r && r.Clickable) using (var hp = Theme.Round(box, 2)) using (var pen = new Pen(Color.FromArgb(70, 70, 70))) g.DrawPath(pen, hp);
             float ty = r.Y + (r.H - TextSize * 1.25f) / 2 + 1;
-            var vc = r.ValueColor;
-            if (r.Hidden && !on) vc = Color.FromArgb(120, vc);
+            var vc = r.Mark != Mark.None ? MarkColor(r.Mark) : r.ValueColor;
+            if (r.Mark != Mark.None) TextRenderer.DrawText(g, ModMarks.Sign(r.Mark), Theme.Ui(12f), new Point((int)Math.Max(28, x0 - 24), r.Y + 1), vc);
+            else if (r.Hidden && !on) vc = Color.FromArgb(120, vc);
             if (label.Length > 0) Theme.DrawCaps(g, label, x0, ty, TextSize, on ? Color.FromArgb(170, 170, 170) : Theme.Dim);
             Theme.DrawCaps(g, value, x0 + lw, ty, TextSize, vc);
             if (r.Left != null) TextRenderer.DrawText(g, r.Left, Theme.Ui(11.5f, FontStyle.Bold), new Point(8, r.Y + 2), r.LeftColor);
             if (r.Right != null) TextRenderer.DrawText(g, r.Right, Theme.Ui(11.5f), new Rectangle(0, r.Y + 2, Width - 8, r.H), Theme.Dim, TextFormatFlags.Right);
         }
+
+        static Color MarkColor(Mark m) { return m == Mark.Brick ? Color.FromArgb(255, 105, 97) : m == Mark.Danger ? Theme.Orange : Theme.Green; }
 
         CardRow RowAt(Point p)
         {
@@ -1288,6 +1336,12 @@ namespace Poe2Overlay
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Right)
+            {
+                var mr = owner.Rows.FirstOrDefault(x => x.MarkKey != null && e.Y >= x.Y && e.Y < x.Y + x.H);
+                if (mr != null) owner.RowMarkMenu(mr, e.Location);
+                return;
+            }
             if (e.Button != MouseButtons.Left) return;
             var r = RowAt(e.Location);
             if (r == null) return;
